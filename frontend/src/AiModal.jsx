@@ -1,6 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Copy, Check, Upload, AlertCircle } from 'lucide-react';
 import { getLanguageDotClass, formatLanguageLabel } from './codeUtils';
+import AiProgressButton from './AiProgressButton';
+
+const EXPLAIN_STAGES = [
+  'Reading snippet',
+  'Drafting Hinglish steps',
+  'Computing complexity',
+];
+
+const FIX_STAGES = [
+  'Parsing syntax',
+  'Checking edge cases',
+  'Preparing fixed code',
+];
+
+const PHOTO_STAGES = [
+  'Uploading screenshot',
+  'Reading code blocks',
+  'Formatting snippet',
+];
 
 export default function AiModal({
   isOpen,
@@ -9,6 +28,7 @@ export default function AiModal({
   activeSnippetCode = '',
   activeSnippetLanguage = 'python',
   onApplyCode,
+  autoStart = false,
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [loading, setLoading] = useState(false);
@@ -23,23 +43,114 @@ export default function AiModal({
   const [fixResult, setFixResult] = useState(null);
   const [explainResult, setExplainResult] = useState(null);
 
+  const abortRef = useRef(null);
+  const getAuthToken = () => localStorage.getItem('vault_token');
+
+  const cancelActiveRequest = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setLoading(false);
+  }, []);
+
+  const runJsonTask = useCallback(
+    async (endpoint, onSuccess) => {
+      if (!activeSnippetCode) {
+        setError('No code provided');
+        return;
+      }
+
+      cancelActiveRequest();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setLoading(true);
+      setError('');
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${getAuthToken()}`,
+          },
+          body: JSON.stringify({
+            code: activeSnippetCode,
+            language: activeSnippetLanguage,
+          }),
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Request failed');
+        onSuccess(data);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setError(err.message);
+        }
+      } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setLoading(false);
+        }
+      }
+    },
+    [activeSnippetCode, activeSnippetLanguage, cancelActiveRequest]
+  );
+
+  const handleSmartFix = useCallback(() => {
+    runJsonTask('/api/ai/smart-fix', setFixResult);
+  }, [runJsonTask]);
+
+  const handleExplainCode = useCallback(() => {
+    runJsonTask('/api/ai/explain', setExplainResult);
+  }, [runJsonTask]);
+
   useEffect(() => {
+    if (!isOpen) {
+      cancelActiveRequest();
+      return;
+    }
+
     setActiveTab(initialTab);
     setError('');
-  }, [initialTab, isOpen]);
+    setFixResult(null);
+    setExplainResult(null);
+
+    if (autoStart && activeSnippetCode) {
+      if (initialTab === 'explain') {
+        handleExplainCode();
+      } else if (initialTab === 'fix') {
+        handleSmartFix();
+      }
+    }
+  }, [
+    isOpen,
+    initialTab,
+    autoStart,
+    activeSnippetCode,
+    cancelActiveRequest,
+    handleExplainCode,
+    handleSmartFix,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     const handleEsc = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        cancelActiveRequest();
+        onClose();
+      }
     };
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, cancelActiveRequest]);
 
   if (!isOpen) return null;
 
-  const getAuthToken = () => localStorage.getItem('vault_token');
+  const estimatedCodeSeconds = Math.min(
+    18,
+    Math.max(7, Math.round(6 + (activeSnippetCode?.length || 0) / 250))
+  );
 
   const handleImageChange = (e) => {
     const file = e.target.files[0];
@@ -56,6 +167,10 @@ export default function AiModal({
       return;
     }
 
+    cancelActiveRequest();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError('');
     const formData = new FormData();
@@ -66,6 +181,7 @@ export default function AiModal({
         method: 'POST',
         headers: { Authorization: `Bearer ${getAuthToken()}` },
         body: formData,
+        signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Failed to extract code');
@@ -73,67 +189,14 @@ export default function AiModal({
       setExtractedCode(data.extracted_code || '');
       setExtractedLang(data.language || 'python');
     } catch (err) {
-      setError(err.message);
+      if (err.name !== 'AbortError') {
+        setError(err.message);
+      }
     } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSmartFix = async () => {
-    if (!activeSnippetCode) {
-      setError('No code provided to analyze');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/ai/smart-fix', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${getAuthToken()}`,
-        },
-        body: JSON.stringify({
-          code: activeSnippetCode,
-          language: activeSnippetLanguage,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Analysis failed');
-      setFixResult(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleExplainCode = async () => {
-    if (!activeSnippetCode) {
-      setError('No code provided to explain');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/ai/explain', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${getAuthToken()}`,
-        },
-        body: JSON.stringify({
-          code: activeSnippetCode,
-          language: activeSnippetLanguage,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Explanation failed');
-      setExplainResult(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -143,11 +206,16 @@ export default function AiModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleModalClose = () => {
+    cancelActiveRequest();
+    onClose();
+  };
+
   return (
     <div
       className="modal-backdrop"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleModalClose();
       }}
     >
       <div className="modal-panel narrow">
@@ -158,7 +226,7 @@ export default function AiModal({
               Extract code from images, check edge cases, or read line-by-line in Hinglish
             </p>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close modal">
+          <button className="icon-btn" onClick={handleModalClose} aria-label="Close modal">
             <X size={16} strokeWidth={1.5} />
           </button>
         </div>
@@ -168,6 +236,7 @@ export default function AiModal({
             type="button"
             className={`modal-tab ${activeTab === 'explain' ? 'active' : ''}`}
             onClick={() => {
+              cancelActiveRequest();
               setActiveTab('explain');
               setError('');
             }}
@@ -178,6 +247,7 @@ export default function AiModal({
             type="button"
             className={`modal-tab ${activeTab === 'fix' ? 'active' : ''}`}
             onClick={() => {
+              cancelActiveRequest();
               setActiveTab('fix');
               setError('');
             }}
@@ -188,6 +258,7 @@ export default function AiModal({
             type="button"
             className={`modal-tab ${activeTab === 'photo' ? 'active' : ''}`}
             onClick={() => {
+              cancelActiveRequest();
               setActiveTab('photo');
               setError('');
             }}
@@ -242,15 +313,15 @@ export default function AiModal({
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ width: '100%' }}
-                  onClick={handleExtractPhoto}
-                  disabled={loading || !selectedImage}
-                >
-                  {loading ? 'Extracting code' : 'Extract code'}
-                </button>
+                <AiProgressButton
+                  label="Extract code"
+                  loading={loading}
+                  stages={PHOTO_STAGES}
+                  estimatedSeconds={10}
+                  disabled={!selectedImage}
+                  onStart={handleExtractPhoto}
+                  onCancel={cancelActiveRequest}
+                />
               </div>
 
               <div className="editor-box">
@@ -294,14 +365,14 @@ export default function AiModal({
                   <p className="empty-copy">
                     Inspect {formatLanguageLabel(activeSnippetLanguage)} snippet for syntax errors, logic bugs, and missing edge cases
                   </p>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={handleSmartFix}
-                    disabled={loading}
-                  >
-                    {loading ? 'Analyzing code' : 'Run smart fix'}
-                  </button>
+                  <AiProgressButton
+                    label="Run smart fix"
+                    loading={loading}
+                    stages={FIX_STAGES}
+                    estimatedSeconds={estimatedCodeSeconds}
+                    onStart={handleSmartFix}
+                    onCancel={cancelActiveRequest}
+                  />
                 </div>
               ) : (
                 <div>
@@ -365,14 +436,14 @@ export default function AiModal({
                   <p className="empty-copy">
                     Generate a line-by-line Hinglish walkthrough with time and space complexity for this {formatLanguageLabel(activeSnippetLanguage)} snippet
                   </p>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={handleExplainCode}
-                    disabled={loading}
-                  >
-                    {loading ? 'Writing explanation' : 'Explain in Hinglish'}
-                  </button>
+                  <AiProgressButton
+                    label="Explain in Hinglish"
+                    loading={loading}
+                    stages={EXPLAIN_STAGES}
+                    estimatedSeconds={estimatedCodeSeconds}
+                    onStart={handleExplainCode}
+                    onCancel={cancelActiveRequest}
+                  />
                 </div>
               ) : (
                 <div>
@@ -405,7 +476,10 @@ export default function AiModal({
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setFixResult(null)}
+                onClick={() => {
+                  setFixResult(null);
+                  handleSmartFix();
+                }}
               >
                 Re-run analysis
               </button>
@@ -414,13 +488,16 @@ export default function AiModal({
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setExplainResult(null)}
+                onClick={() => {
+                  setExplainResult(null);
+                  handleExplainCode();
+                }}
               >
                 Explain again
               </button>
             )}
 
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={handleModalClose}>
               Close
             </button>
 
@@ -430,7 +507,7 @@ export default function AiModal({
                 className="btn btn-primary"
                 onClick={() => {
                   onApplyCode(extractedCode, extractedLang);
-                  onClose();
+                  handleModalClose();
                 }}
               >
                 Use in editor
@@ -443,7 +520,7 @@ export default function AiModal({
                 className="btn btn-primary"
                 onClick={() => {
                   onApplyCode(fixResult.fixed_code, activeSnippetLanguage);
-                  onClose();
+                  handleModalClose();
                 }}
               >
                 Apply to snippet

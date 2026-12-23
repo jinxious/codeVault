@@ -300,7 +300,7 @@ export default function SnippetModal({
                     <button
                       type="button"
                       className="btn btn-sm btn-secondary"
-                      onClick={() => onOpenAi('fix', code, language, (newCode) => setCode(newCode))}
+                      onClick={() => onOpenAi('fix', code, language, (newCode) => setCode(newCode), true)}
                     >
                       Fix
                     </button>
@@ -308,7 +308,7 @@ export default function SnippetModal({
                     <button
                       type="button"
                       className="btn btn-sm btn-secondary"
-                      onClick={() => onOpenAi('explain', code, language)}
+                      onClick={() => onOpenAi('explain', code, language, null, true)}
                     >
                       Explain
                     </button>

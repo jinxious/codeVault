@@ -58,6 +58,7 @@ export default function Dashboard({ userEmail, onLogout }) {
   const [aiActiveCode, setAiActiveCode] = useState('');
   const [aiActiveLang, setAiActiveLang] = useState('python');
   const [aiApplyCallback, setAiApplyCallback] = useState(null);
+  const [aiAutoStart, setAiAutoStart] = useState(false);
 
   const [copiedId, setCopiedId] = useState(null);
   const searchInputRef = useRef(null);
@@ -171,11 +172,12 @@ export default function Dashboard({ userEmail, onLogout }) {
     setIsSnippetModalOpen(true);
   };
 
-  const handleOpenAi = (tab, code = '', lang = 'python', applyCb = null) => {
+  const handleOpenAi = (tab, code = '', lang = 'python', applyCb = null, autoStart = false) => {
     setAiInitialTab(tab);
     setAiActiveCode(code);
     setAiActiveLang(lang);
     setAiApplyCallback(() => applyCb);
+    setAiAutoStart(autoStart);
     setIsAiModalOpen(true);
   };
 
@@ -570,13 +572,13 @@ export default function Dashboard({ userEmail, onLogout }) {
                       <div className="card-ai-btns" onClick={(e) => e.stopPropagation()}>
                         <button
                           className="btn btn-sm btn-ghost"
-                          onClick={() => handleOpenAi('explain', snip.code, snip.language)}
+                          onClick={() => handleOpenAi('explain', snip.code, snip.language, null, true)}
                         >
                           Explain
                         </button>
                         <button
                           className="btn btn-sm btn-secondary"
-                          onClick={() => handleOpenAi('fix', snip.code, snip.language)}
+                          onClick={() => handleOpenAi('fix', snip.code, snip.language, null, true)}
                         >
                           Fix
                         </button>
@@ -634,13 +636,13 @@ export default function Dashboard({ userEmail, onLogout }) {
                   >
                     <button
                       className="btn btn-sm btn-ghost"
-                      onClick={() => handleOpenAi('explain', snip.code, snip.language)}
+                      onClick={() => handleOpenAi('explain', snip.code, snip.language, null, true)}
                     >
                       Explain
                     </button>
                     <button
                       className="btn btn-sm btn-secondary"
-                      onClick={() => handleOpenAi('fix', snip.code, snip.language)}
+                      onClick={() => handleOpenAi('fix', snip.code, snip.language, null, true)}
                     >
                       Fix
                     </button>
@@ -685,6 +687,7 @@ export default function Dashboard({ userEmail, onLogout }) {
         activeSnippetCode={aiActiveCode}
         activeSnippetLanguage={aiActiveLang}
         onApplyCode={aiApplyCallback}
+        autoStart={aiAutoStart}
       />
     </div>
   );

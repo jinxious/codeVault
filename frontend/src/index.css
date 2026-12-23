@@ -584,7 +584,80 @@ textarea {
 .empty-copy {
   font-size: 13px;
   color: var(--text-secondary);
-  max-width: 340px;
+  max-width: 380px;
+}
+
+/* AI Button-to-Progress Bar */
+.progress-action-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 380px;
+}
+
+.progress-bar-btn {
+  position: relative;
+  flex: 1;
+  height: 40px;
+  border-radius: var(--r-md);
+  background-color: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--highlight-top);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  user-select: none;
+}
+
+.progress-bar-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(212, 162, 76, 0.12) 0%, rgba(212, 162, 76, 0.28) 100%);
+  border-right: 2px solid var(--accent);
+  transition: width 260ms var(--ease);
+  pointer-events: none;
+}
+
+.progress-bar-stage {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.progress-bar-eta {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-left: 12px;
+}
+
+@keyframes aiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-icon {
+  animation: aiSpin 1.1s linear infinite;
+  color: var(--accent);
+  flex-shrink: 0;
 }
 
 /* Snippet Grid */
