@@ -13,7 +13,7 @@ else:
 
 # Groq API (fast text inference for Explain & Smart Fix)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
 # OpenRouter API (used for Photo-to-Code vision, and as fallback for text)
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
