@@ -25,11 +25,24 @@ def get_client():
     try:
         return OpenAI(
             api_key=OPENROUTER_API_KEY,
-            base_url="https://openrouter.ai/api/v1"
+            base_url="https://openrouter.ai/api/v1",
+            timeout=35.0
         )
     except Exception as e:
         print(f"Failed to initialize AI Client: {e}")
         return None
+
+
+def _parse_json_response(text: str) -> dict:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    return json.loads(cleaned)
 
 
 # 1. PHOTO TO CODE
@@ -100,12 +113,13 @@ def extract_code_from_image(
                     ]
                 }
             ],
-            response_format={"type": "json_object"}
+            response_format={"type": "json_object"},
+            max_tokens=1200
         )
 
         text = response.choices[0].message.content.strip()
 
-        return json.loads(text)
+        return _parse_json_response(text)
 
     except Exception as e:
         return {
@@ -177,12 +191,13 @@ def smart_fix_code(code: str, language: str) -> dict:
                     "content": prompt
                 }
             ],
-            response_format={"type": "json_object"}
+            response_format={"type": "json_object"},
+            max_tokens=1200
         )
 
         text = response.choices[0].message.content.strip()
 
-        return json.loads(text)
+        return _parse_json_response(text)
 
     except Exception as e:
         return {
@@ -258,12 +273,13 @@ def explain_code_hinglish(code: str, language: str) -> dict:
                     "content": prompt
                 }
             ],
-            response_format={"type": "json_object"}
+            response_format={"type": "json_object"},
+            max_tokens=1200
         )
 
         text = response.choices[0].message.content.strip()
 
-        return json.loads(text)
+        return _parse_json_response(text)
 
     except Exception as e:
         return {

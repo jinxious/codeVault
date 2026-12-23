@@ -594,12 +594,13 @@ textarea {
   justify-content: center;
   gap: 8px;
   width: 100%;
-  max-width: 380px;
+  max-width: 460px;
 }
 
 .progress-bar-btn {
   position: relative;
   flex: 1;
+  min-width: 0;
   height: 40px;
   border-radius: var(--r-md);
   background-color: var(--bg-raised);
@@ -609,6 +610,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 0 14px;
   user-select: none;
 }
@@ -618,7 +620,7 @@ textarea {
   top: 0;
   left: 0;
   bottom: 0;
-  background: linear-gradient(90deg, rgba(212, 162, 76, 0.12) 0%, rgba(212, 162, 76, 0.28) 100%);
+  background: linear-gradient(90deg, rgba(212, 162, 76, 0.12) 0%, rgba(212, 162, 76, 0.26) 100%);
   border-right: 2px solid var(--accent);
   transition: width 260ms var(--ease);
   pointer-events: none;
@@ -634,6 +636,13 @@ textarea {
   font-weight: 500;
   color: var(--text-primary);
   min-width: 0;
+  overflow: hidden;
+}
+
+.progress-bar-stage-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .progress-bar-eta {
@@ -645,7 +654,7 @@ textarea {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  margin-left: 12px;
+  flex-shrink: 0;
 }
 
 @keyframes aiSpin {

@@ -5,20 +5,20 @@ import AiProgressButton from './AiProgressButton';
 
 const EXPLAIN_STAGES = [
   'Reading snippet',
-  'Drafting Hinglish steps',
-  'Computing complexity',
+  'Drafting notes',
+  'Complexity',
 ];
 
 const FIX_STAGES = [
   'Parsing syntax',
-  'Checking edge cases',
-  'Preparing fixed code',
+  'Checking bugs',
+  'Preparing fix',
 ];
 
 const PHOTO_STAGES = [
-  'Uploading screenshot',
-  'Reading code blocks',
-  'Formatting snippet',
+  'Uploading image',
+  'Reading code',
+  'Formatting',
 ];
 
 export default function AiModal({
@@ -148,8 +148,8 @@ export default function AiModal({
   if (!isOpen) return null;
 
   const estimatedCodeSeconds = Math.min(
-    18,
-    Math.max(7, Math.round(6 + (activeSnippetCode?.length || 0) / 250))
+    24,
+    Math.max(12, Math.round(10 + (activeSnippetCode?.length || 0) / 220))
   );
 
   const handleImageChange = (e) => {
@@ -317,7 +317,7 @@ export default function AiModal({
                   label="Extract code"
                   loading={loading}
                   stages={PHOTO_STAGES}
-                  estimatedSeconds={10}
+                  estimatedSeconds={14}
                   disabled={!selectedImage}
                   onStart={handleExtractPhoto}
                   onCancel={cancelActiveRequest}

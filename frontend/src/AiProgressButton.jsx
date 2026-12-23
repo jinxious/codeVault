@@ -2,14 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 /**
- * Primary action button that morphs in-place into an estimated countdown
- * progress bar while an AI request is running.
+ * Primary action button that morphs in-place into a progress bar with an
+ * estimated countdown, then switches to an honest elapsed timer if the API
+ * takes longer than expected.
  */
 export default function AiProgressButton({
   label,
   loading,
   stages = ['Processing'],
-  estimatedSeconds = 8,
+  estimatedSeconds = 12,
   disabled = false,
   onStart,
   onCancel,
@@ -47,11 +48,27 @@ export default function AiProgressButton({
   }
 
   const totalMs = estimatedSeconds * 1000;
+  const elapsedSec = Math.floor(elapsedMs / 1000);
   const ratio = Math.min(1, elapsedMs / totalMs);
-  const pct = ratio < 1 ? Math.min(96, Math.round((1 - Math.pow(1 - ratio, 1.6)) * 96)) : 96;
-  const secLeft = Math.max(0, Math.ceil((totalMs - elapsedMs) / 1000));
-  const stageIdx = Math.min(stages.length - 1, Math.floor(ratio * stages.length));
-  const etaText = secLeft > 0 ? `~${secLeft}s left` : 'Finishing up';
+
+  let pct;
+  let etaText;
+  let stageText;
+
+  if (elapsedMs < totalMs) {
+    // Smoothly fill 0% -> 85% across the estimated window
+    pct = Math.round((1 - Math.pow(1 - ratio, 1.5)) * 85);
+    const secLeft = Math.max(1, Math.ceil((totalMs - elapsedMs) / 1000));
+    etaText = `~${secLeft}s left`;
+    const stageIdx = Math.min(stages.length - 1, Math.floor(ratio * stages.length));
+    stageText = stages[stageIdx];
+  } else {
+    // Beyond estimate: creep gently from 85% -> 95% and show real elapsed time
+    const extraSec = (elapsedMs - totalMs) / 1000;
+    pct = Math.min(95, Math.round(85 + 10 * (1 - Math.exp(-extraSec / 18))));
+    stageText = 'Waiting for AI';
+    etaText = `${elapsedSec}s elapsed`;
+  }
 
   return (
     <div className="progress-action-slot">
@@ -65,7 +82,7 @@ export default function AiProgressButton({
         <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
         <span className="progress-bar-stage">
           <Loader2 size={14} strokeWidth={2} className="spin-icon" />
-          <span>{stages[stageIdx]}</span>
+          <span className="progress-bar-stage-text">{stageText}</span>
         </span>
         <span className="progress-bar-eta">{etaText}</span>
       </div>
