@@ -148,8 +148,8 @@ export default function AiModal({
   if (!isOpen) return null;
 
   const estimatedCodeSeconds = Math.min(
-    24,
-    Math.max(12, Math.round(10 + (activeSnippetCode?.length || 0) / 220))
+    10,
+    Math.max(4, Math.round(3 + (activeSnippetCode?.length || 0) / 400))
   );
 
   const handleImageChange = (e) => {

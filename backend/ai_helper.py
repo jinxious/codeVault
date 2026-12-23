@@ -11,7 +11,11 @@ if env_path.exists():
 else:
     load_dotenv()
 
-# OpenRouter API
+# Groq API (fast text inference for Explain & Smart Fix)
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+
+# OpenRouter API (used for Photo-to-Code vision, and as fallback for text)
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
 # Free multimodal model
@@ -31,6 +35,25 @@ def get_client():
     except Exception as e:
         print(f"Failed to initialize AI Client: {e}")
         return None
+
+
+def get_text_client():
+    """Prefer Groq for fast text generation (Explain / Smart Fix), fallback to OpenRouter."""
+    if GROQ_API_KEY:
+        try:
+            client = OpenAI(
+                api_key=GROQ_API_KEY,
+                base_url="https://api.groq.com/openai/v1",
+                timeout=20.0
+            )
+            return client, GROQ_MODEL
+        except Exception as e:
+            print(f"Failed to initialize Groq Client: {e}")
+
+    client = get_client()
+    if client:
+        return client, AI_MODEL
+    return None, None
 
 
 def _parse_json_response(text: str) -> dict:
@@ -132,7 +155,7 @@ def extract_code_from_image(
 # 2. SMART FIX
 def smart_fix_code(code: str, language: str) -> dict:
 
-    client = get_client()
+    client, model = get_text_client()
 
     if not client:
         return {
@@ -184,7 +207,7 @@ def smart_fix_code(code: str, language: str) -> dict:
 
     try:
         response = client.chat.completions.create(
-            model=AI_MODEL,
+            model=model,
             messages=[
                 {
                     "role": "user",
@@ -214,7 +237,7 @@ def smart_fix_code(code: str, language: str) -> dict:
 # 3. AI CODE EXPLANATION (IN HINGLISH)
 def explain_code_hinglish(code: str, language: str) -> dict:
 
-    client = get_client()
+    client, model = get_text_client()
 
     if not client:
         return {
@@ -266,7 +289,7 @@ def explain_code_hinglish(code: str, language: str) -> dict:
 
     try:
         response = client.chat.completions.create(
-            model=AI_MODEL,
+            model=model,
             messages=[
                 {
                     "role": "user",
