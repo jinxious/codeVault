@@ -56,7 +56,9 @@ def get_text_client():
     return None, None
 
 
-def _parse_json_response(text: str) -> dict:
+def _strip_code_fences(text: str) -> str:
+    if not isinstance(text, str):
+        return ""
     cleaned = text.strip()
     if cleaned.startswith("```"):
         lines = cleaned.splitlines()
@@ -65,6 +67,11 @@ def _parse_json_response(text: str) -> dict:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         cleaned = "\n".join(lines).strip()
+    return cleaned
+
+
+def _parse_json_response(text: str) -> dict:
+    cleaned = _strip_code_fences(text)
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError:
@@ -210,43 +217,56 @@ def smart_fix_code(code: str, language: str) -> dict:
         }
 
     prompt = f"""
-    Analyze this {language} code for:
+    You are a senior software engineer fixing bugs in {language} code.
 
+    Carefully analyze the code below and identify:
     - Syntax errors
-    - Logical errors
-    - Bugs
-    - Missing edge cases
-    - Clearly identifiable bad practices
+    - Logical errors and bugs
+    - Missing edge cases or uninitialized variables
+    - Wrong format specifiers, types, or bounds errors
 
-    Then provide the corrected code.
+    CRITICAL RULES FOR "fixed_code":
+    1. Apply EVERY fix for every issue you list in "issues".
+    2. Return the COMPLETE, ready-to-run corrected source code (never omit lines or write "...").
+    3. Do NOT wrap "fixed_code" in markdown backticks (no ```).
+    4. Preserve proper indentation and newlines (escaped as \\n inside JSON).
+    5. Do not rewrite working parts unnecessarily.
 
     Code:
-
     ```{language}
     {code}
     ```
 
     Return ONLY a valid JSON object in this exact format:
-
     {{
       "issues": [
-        "list of identified issues as strings"
+        "short description of each issue found"
       ],
-      "fixed_code": "the complete improved code as a string",
-      "explanation": "short simple explanation of the fixes"
+      "fixed_code": "the complete corrected code as a plain string",
+      "explanation": "short summary of what was fixed"
     }}
-
-    Do not add markdown outside the JSON.
-    Do not rewrite working code unnecessarily.
     """
 
     try:
-        return _call_json_chat(
+        result = _call_json_chat(
             client,
             model,
             [{"role": "user", "content": prompt}],
             max_tokens=2000
         )
+
+        raw_fixed = _strip_code_fences(result.get("fixed_code", ""))
+        raw_issues = result.get("issues", [])
+        if isinstance(raw_issues, str):
+            raw_issues = [raw_issues]
+        elif not isinstance(raw_issues, list):
+            raw_issues = []
+
+        return {
+            "issues": [str(item).strip() for item in raw_issues if str(item).strip()],
+            "fixed_code": raw_fixed if raw_fixed else code,
+            "explanation": str(result.get("explanation", "")).strip()
+        }
 
     except Exception as e:
         return {

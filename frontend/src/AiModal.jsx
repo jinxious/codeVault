@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Copy, Check, Upload, AlertCircle } from 'lucide-react';
-import { getLanguageDotClass, formatLanguageLabel } from './codeUtils';
+import { getLanguageDotClass, formatLanguageLabel, highlightCode } from './codeUtils';
 import AiProgressButton from './AiProgressButton';
 
 const EXPLAIN_STAGES = [
@@ -42,6 +42,7 @@ export default function AiModal({
 
   const [fixResult, setFixResult] = useState(null);
   const [explainResult, setExplainResult] = useState(null);
+  const [applying, setApplying] = useState(false);
 
   const abortRef = useRef(null);
   const getAuthToken = () => localStorage.getItem('vault_token');
@@ -412,8 +413,18 @@ export default function AiModal({
                           (_, i) => i + 1
                         ).join('\n')}
                       </div>
-                      <pre className="code-body scrollable">
-                        <code>{fixResult.fixed_code}</code>
+                      <pre className={`code-body scrollable language-${activeSnippetLanguage}`}>
+                        {(() => {
+                          const html = highlightCode(fixResult.fixed_code, activeSnippetLanguage);
+                          return html ? (
+                            <code
+                              className={`language-${activeSnippetLanguage}`}
+                              dangerouslySetInnerHTML={{ __html: html }}
+                            />
+                          ) : (
+                            <code>{fixResult.fixed_code}</code>
+                          );
+                        })()}
                       </pre>
                     </div>
                   </div>
@@ -518,12 +529,22 @@ export default function AiModal({
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => {
-                  onApplyCode(fixResult.fixed_code, activeSnippetLanguage);
-                  handleModalClose();
+                disabled={applying}
+                onClick={async () => {
+                  if (!fixResult.fixed_code) return;
+                  setApplying(true);
+                  setError('');
+                  try {
+                    await onApplyCode(fixResult.fixed_code, activeSnippetLanguage);
+                    handleModalClose();
+                  } catch (err) {
+                    setError(err.message || 'Failed to apply fix');
+                  } finally {
+                    setApplying(false);
+                  }
                 }}
               >
-                Apply to snippet
+                {applying ? 'Applying fix' : 'Apply & save fix'}
               </button>
             )}
           </div>

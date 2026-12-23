@@ -172,6 +172,28 @@ export default function Dashboard({ userEmail, onLogout }) {
     setIsSnippetModalOpen(true);
   };
 
+  const handleApplyFixToSnippet = async (snip, fixedCode, newLang) => {
+    const res = await fetch(`/api/snippets/${snip.id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${getAuthToken()}`,
+      },
+      body: JSON.stringify({
+        title: snip.title,
+        language: (newLang || snip.language || 'python').toLowerCase().trim(),
+        tags: snip.tags || '',
+        description: snip.description || '',
+        code: fixedCode,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || 'Failed to save fixed code');
+    }
+    await fetchSnippets();
+  };
+
   const handleOpenAi = (tab, code = '', lang = 'python', applyCb = null, autoStart = false) => {
     setAiInitialTab(tab);
     setAiActiveCode(code);
@@ -578,7 +600,15 @@ export default function Dashboard({ userEmail, onLogout }) {
                         </button>
                         <button
                           className="btn btn-sm btn-secondary"
-                          onClick={() => handleOpenAi('fix', snip.code, snip.language, null, true)}
+                          onClick={() =>
+                            handleOpenAi(
+                              'fix',
+                              snip.code,
+                              snip.language,
+                              (fixedCode, lang) => handleApplyFixToSnippet(snip, fixedCode, lang),
+                              true
+                            )
+                          }
                         >
                           Fix
                         </button>
@@ -642,7 +672,15 @@ export default function Dashboard({ userEmail, onLogout }) {
                     </button>
                     <button
                       className="btn btn-sm btn-secondary"
-                      onClick={() => handleOpenAi('fix', snip.code, snip.language, null, true)}
+                      onClick={() =>
+                        handleOpenAi(
+                          'fix',
+                          snip.code,
+                          snip.language,
+                          (fixedCode, lang) => handleApplyFixToSnippet(snip, fixedCode, lang),
+                          true
+                        )
+                      }
                     >
                       Fix
                     </button>
