@@ -1,43 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import Prism from 'prismjs';
-import 'prismjs/components/prism-python';
-import 'prismjs/components/prism-javascript';
-import 'prismjs/components/prism-typescript';
-import 'prismjs/components/prism-java';
-import 'prismjs/components/prism-c';
-import 'prismjs/components/prism-cpp';
-import 'prismjs/components/prism-sql';
-import 'prismjs/components/prism-bash';
-import 'prismjs/components/prism-css';
-import 'prismjs/components/prism-markup';
-
-// Safe highlight helper — returns null if language not supported (falls back to plain text)
-function highlight(code, language) {
-  try {
-    const grammar = Prism.languages[language] || Prism.languages[language?.toLowerCase()];
-    if (!grammar) return null;
-    return Prism.highlight(code, grammar, language);
-  } catch (_) {
-    return null;
-  }
-}
-import {
-  X,
-  Save,
-  Copy,
-  Check,
-  History,
-  Code,
-  Sparkles,
-  Lightbulb,
-  Wrench,
-  RotateCcw,
-  Tag,
-  AlignLeft,
-  Camera,
-  Layers,
-  FileCode2
-} from 'lucide-react';
+import { X, Copy, Check, RotateCcw } from 'lucide-react';
+import { getLanguageDotClass, formatLanguageLabel, highlightCode } from './codeUtils';
 
 const COMMON_LANGUAGES = [
   'python',
@@ -54,26 +17,26 @@ const COMMON_LANGUAGES = [
   'bash',
   'php',
   'ruby',
-  'json'
+  'json',
 ];
 
 export default function SnippetModal({
   isOpen,
   onClose,
-  snippet = null, // if null, creating new snippet; if object, editing/viewing
+  snippet = null,
   onSaved,
-  onOpenAi
+  onOpenAi,
 }) {
-  const [activeTab, setActiveTab] = useState('editor'); // 'editor' or 'history'
+  const [activeTab, setActiveTab] = useState('editor');
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('python');
   const [tags, setTags] = useState('');
   const [description, setDescription] = useState('');
   const [code, setCode] = useState('');
-  
+
   const [versions, setVersions] = useState([]);
   const [selectedVersion, setSelectedVersion] = useState(null);
-  
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -83,7 +46,23 @@ export default function SnippetModal({
   const isEditing = Boolean(snippet && snippet.id);
   const getAuthToken = () => localStorage.getItem('vault_token');
 
-  // Load snippet data into state when opened
+  const fetchVersions = async (snippetId) => {
+    try {
+      const res = await fetch(`/api/snippets/${snippetId}/versions`, {
+        headers: { Authorization: `Bearer ${getAuthToken()}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setVersions(data);
+        if (data.length > 0) {
+          setSelectedVersion(data[0]);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load version history', err);
+    }
+  };
+
   useEffect(() => {
     if (snippet) {
       setTitle(snippet.title || '');
@@ -95,45 +74,37 @@ export default function SnippetModal({
         fetchVersions(snippet.id);
       }
     } else {
-      // Defaults for new snippet
       setTitle('');
       setLanguage('python');
       setTags('');
       setDescription('');
-      setCode('def example():\n    print("Hello, Snippet Vault!")\n');
+      setCode('def example():\n    print("Hello, Code Nest")\n');
       setVersions([]);
     }
     setActiveTab('editor');
     setError('');
     setSelectedVersion(null);
-  }, [snippet, isOpen]);
+  }, [snippet, isOpen, isEditing]);
 
-  // Fetch version history for snippet
-  const fetchVersions = async (snippetId) => {
-    try {
-      const res = await fetch(`/api/snippets/${snippetId}/versions`, {
-        headers: { 'Authorization': `Bearer ${getAuthToken()}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setVersions(data);
-      }
-    } catch (err) {
-      console.error('Failed to load version history', err);
-    }
-  };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  // Handle Save (Create or Update)
   const handleSave = async (e) => {
     e.preventDefault();
     if (!title.trim()) {
-      setError('Please provide a title for the snippet.');
+      setError('Enter a snippet title');
       return;
     }
     if (!code.trim()) {
-      setError('Please provide code for the snippet.');
+      setError('Enter snippet code');
       return;
     }
 
@@ -145,27 +116,24 @@ export default function SnippetModal({
       language: language.toLowerCase().trim(),
       tags: tags.trim(),
       description: description.trim(),
-      code: code
+      code,
     };
 
     try {
-      const url = isEditing
-        ? `/api/snippets/${snippet.id}`
-        : '/api/snippets';
-
+      const url = isEditing ? `/api/snippets/${snippet.id}` : '/api/snippets';
       const method = isEditing ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
-        method: method,
+        method,
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${getAuthToken()}`
+          Authorization: `Bearer ${getAuthToken()}`,
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Failed to save snippet.');
+      if (!res.ok) throw new Error(data.detail || 'Failed to save snippet');
 
       onSaved();
       onClose();
@@ -176,20 +144,18 @@ export default function SnippetModal({
     }
   };
 
-  // Handle Rollback
   const handleRollback = async (versionId) => {
-    if (!window.confirm('Are you sure you want to restore this version?')) return;
+    if (!window.confirm('Restore this version?')) return;
 
     setLoading(true);
     try {
       const res = await fetch(`/api/snippets/${snippet.id}/rollback/${versionId}`, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${getAuthToken()}` }
+        headers: { Authorization: `Bearer ${getAuthToken()}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Rollback failed.');
+      if (!res.ok) throw new Error(data.detail || 'Rollback failed');
 
-      // Update local state with restored code
       setCode(data.code);
       setLanguage(data.language);
       fetchVersions(snippet.id);
@@ -208,156 +174,143 @@ export default function SnippetModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Line numbers calculation
   const lineCount = Math.max(1, code.split('\n').length);
   const lineNumbersText = Array.from({ length: lineCount }, (_, i) => i + 1).join('\n');
 
+  const subtitleText = isEditing
+    ? `Version ${snippet.version_count || versions.length || 1} · ${title || 'Untitled'}`
+    : 'Save a new snippet to your library';
+
   return (
-    <div className="modal-overlay">
-      <div className="modal-content editor-modal fade-in">
-        
-        {/* Header */}
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div className="header-icon-badge">
-              <FileCode2 size={20} />
-            </div>
-            <div>
-              <h3 className="modal-title-heading">
-                {isEditing ? 'Edit Snippet' : 'Create New Snippet'}
-              </h3>
-              <p className="modal-subtitle">
-                {isEditing ? `Managing "${title || 'Untitled'}"` : 'Add your code to your personal vault'}
-              </p>
-            </div>
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal-panel">
+        <div className="modal-head">
+          <div>
+            <h3 className="modal-title">{isEditing ? title || 'Edit snippet' : 'New snippet'}</h3>
+            <p className="modal-sub tabular">{subtitleText}</p>
           </div>
-          <button className="btn-icon header-close-btn" onClick={onClose} aria-label="Close modal">
-            <X size={20} />
+          <button className="icon-btn" onClick={onClose} aria-label="Close modal">
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="tab-list">
+        <div className="modal-tabs">
           <button
-            className={`tab-btn ${activeTab === 'editor' ? 'active' : ''}`}
+            type="button"
+            className={`modal-tab ${activeTab === 'editor' ? 'active' : ''}`}
             onClick={() => setActiveTab('editor')}
           >
-            <Code size={16} /> Code Editor
+            Code editor
           </button>
           {isEditing && (
             <button
-              className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+              type="button"
+              className={`modal-tab ${activeTab === 'history' ? 'active' : ''}`}
               onClick={() => setActiveTab('history')}
             >
-              <History size={16} /> Version History ({versions.length})
+              Version history <span className="nav-count tabular">{versions.length}</span>
             </button>
           )}
         </div>
 
-        {/* Main Body */}
         <div className="modal-body">
-          {error && (
-            <div className="modal-error-banner">
-              {error}
-            </div>
-          )}
+          {error && <div className="error-banner">{error}</div>}
 
           {activeTab === 'editor' && (
-            <form id="snippet-form" className="snippet-form" onSubmit={handleSave}>
-              
-              {/* Row 1: Title & Language */}
-              <div className="form-grid-row row-2col">
-                <div className="input-group">
-                  <label className="input-label">Snippet Title *</label>
+            <form id="snippet-form" onSubmit={handleSave}>
+              <div className="form-grid">
+                <div className="field">
+                  <label className="field-label">Title</label>
                   <input
                     type="text"
-                    className="input-field"
-                    placeholder="e.g. Quick Sort Algorithm"
+                    className="field-input"
+                    placeholder="Quick Sort algorithm"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     required
                   />
                 </div>
 
-                <div className="input-group">
-                  <label className="input-label">Language</label>
+                <div className="field">
+                  <label className="field-label">Language</label>
                   <select
-                    className="select-field"
+                    className="field-input"
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
                   >
                     {COMMON_LANGUAGES.map((lang) => (
                       <option key={lang} value={lang}>
-                        {lang.toUpperCase()}
+                        {formatLanguageLabel(lang)}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
 
-              {/* Row 2: Tags & Description */}
-              <div className="form-grid-row row-equal">
-                <div className="input-group">
-                  <label className="input-label">
-                    <Tag size={14} /> Tags (comma separated)
-                  </label>
+              <div className="form-grid-equal">
+                <div className="field">
+                  <label className="field-label">Tags</label>
                   <input
                     type="text"
-                    className="input-field"
-                    placeholder="e.g. DSA, Sorting, College"
+                    className="field-input"
+                    placeholder="DSA, Sorting"
                     value={tags}
                     onChange={(e) => setTags(e.target.value)}
                   />
                 </div>
 
-                <div className="input-group">
-                  <label className="input-label">
-                    <AlignLeft size={14} /> Description / Notes
-                  </label>
+                <div className="field">
+                  <label className="field-label">Notes</label>
                   <input
                     type="text"
-                    className="input-field"
-                    placeholder="Optional notes or context..."
+                    className="field-input"
+                    placeholder="Short context or complexity note"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                   />
                 </div>
               </div>
 
-              {/* Code Editor Section */}
-              <div className="editor-section">
-                <div className="editor-toolbar">
-                  <label className="input-label editor-label">
-                    Code *
-                  </label>
+              <div className="editor-box">
+                <div className="editor-bar">
+                  <span className="lang-pill">
+                    <span className={`lang-dot ${getLanguageDotClass(language)}`} />
+                    {formatLanguageLabel(language)}
+                  </span>
 
-                  {/* Action Toolbar */}
-                  <div className="editor-actions">
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() =>
+                        onOpenAi('photo', code, language, (newCode, newLang) => {
+                          setCode(newCode);
+                          if (newLang) setLanguage(newLang);
+                        })
+                      }
+                    >
+                      Photo to code
+                    </button>
+
                     <button
                       type="button"
                       className="btn btn-sm btn-secondary"
-                      onClick={() => onOpenAi('photo', code, language, (newCode, newLang) => {
-                        setCode(newCode);
-                        if (newLang) setLanguage(newLang);
-                      })}
-                    >
-                      <Camera size={14} /> Photo to Code
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ai"
                       onClick={() => onOpenAi('fix', code, language, (newCode) => setCode(newCode))}
                     >
-                      <Wrench size={14} /> Smart Fix
+                      Fix
                     </button>
 
                     <button
                       type="button"
-                      className="btn btn-sm btn-ai"
+                      className="btn btn-sm btn-secondary"
                       onClick={() => onOpenAi('explain', code, language)}
                     >
-                      <Lightbulb size={14} /> Hinglish Explain
+                      Explain
                     </button>
 
                     <button
@@ -365,15 +318,18 @@ export default function SnippetModal({
                       className="btn btn-sm btn-secondary"
                       onClick={handleCopyCode}
                     >
-                      {copied ? <Check size={14} color="#10b981" /> : <Copy size={14} />}
+                      {copied ? (
+                        <Check size={14} strokeWidth={1.5} color="var(--positive)" />
+                      ) : (
+                        <Copy size={14} strokeWidth={1.5} />
+                      )}
                       {copied ? 'Copied' : 'Copy'}
                     </button>
                   </div>
                 </div>
 
-                {/* Editor Container with Gutter & Textarea */}
                 <div className="editor-wrapper">
-                  <div className="editor-gutter" ref={gutterRef}>
+                  <div className="editor-gutter tabular" ref={gutterRef}>
                     {lineNumbersText}
                   </div>
                   <textarea
@@ -385,7 +341,7 @@ export default function SnippetModal({
                         gutterRef.current.scrollTop = e.target.scrollTop;
                       }
                     }}
-                    placeholder="// Paste or write your code here..."
+                    placeholder="Paste or write code"
                     spellCheck="false"
                   />
                 </div>
@@ -393,95 +349,113 @@ export default function SnippetModal({
             </form>
           )}
 
-          {/* TAB 2: VERSION HISTORY */}
           {activeTab === 'history' && (
-            <div className="history-container">
-              <p className="history-subtitle">
-                Previous versions are automatically saved every time you edit your code. You can inspect old code and rollback anytime.
-              </p>
-
-              <div className="history-grid">
-                {/* Versions List */}
-                <div className="history-list">
-                  {versions.map((ver) => (
-                    <div
-                      key={ver.id}
-                      onClick={() => setSelectedVersion(ver)}
-                      className={`history-item ${selectedVersion?.id === ver.id ? 'active' : ''}`}
-                    >
-                      <div className="history-item-header">
-                        <span className="history-version-title">
-                          Version {ver.version_number}
-                        </span>
-                        <span className="lang-badge">{ver.language}</span>
-                      </div>
-                      <div className="history-item-date">
-                        {new Date(ver.created_at).toLocaleString()}
-                      </div>
-                    </div>
-                  ))}
+            <div>
+              {versions.length === 0 ? (
+                <div className="empty-panel">
+                  <p className="empty-copy">No saved snapshots yet</p>
                 </div>
-
-                {/* Selected Version Preview */}
-                <div className="history-preview-box">
-                  {selectedVersion ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                      <div className="history-preview-header">
-                        <div>
-                          <span className="history-preview-title">
-                            Version {selectedVersion.version_number}
-                          </span>
-                          <span className="history-preview-date">
-                            ({new Date(selectedVersion.created_at).toLocaleString()})
+              ) : (
+                <div className="history-split">
+                  <div className="history-list">
+                    {versions.map((ver) => (
+                      <div
+                        key={ver.id}
+                        onClick={() => setSelectedVersion(ver)}
+                        className={`history-card ${selectedVersion?.id === ver.id ? 'active' : ''}`}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: '4px',
+                          }}
+                        >
+                          <span style={{ fontWeight: 500 }}>Version {ver.version_number}</span>
+                          <span className="lang-pill">
+                            <span className={`lang-dot ${getLanguageDotClass(ver.language)}`} />
+                            {formatLanguageLabel(ver.language)}
                           </span>
                         </div>
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={() => handleRollback(selectedVersion.id)}
-                          disabled={loading}
-                        >
-                          <RotateCcw size={14} /> Restore Version
-                        </button>
+                        <div className="row-date tabular">
+                          {new Date(ver.created_at).toLocaleString()}
+                        </div>
                       </div>
-                      <pre className={`code-preview flex-1 language-${selectedVersion.language}`}>
-                        {(() => {
-                          const html = highlight(selectedVersion.code, selectedVersion.language);
-                          return html
-                            ? <code className={`language-${selectedVersion.language}`} dangerouslySetInnerHTML={{ __html: html }} />
-                            : <code>{selectedVersion.code}</code>;
-                        })()}
-                      </pre>
-                    </div>
-                  ) : (
-                    <div className="history-empty-state">
-                      Select a version from the left panel to preview its code and rollback.
-                    </div>
-                  )}
+                    ))}
+                  </div>
+
+                  <div className="editor-box">
+                    {selectedVersion ? (
+                      <>
+                        <div className="editor-bar">
+                          <span className="tabular" style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+                            Version {selectedVersion.version_number} ·{' '}
+                            {new Date(selectedVersion.created_at).toLocaleString()}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => handleRollback(selectedVersion.id)}
+                            disabled={loading}
+                          >
+                            <RotateCcw size={14} strokeWidth={1.5} />
+                            Restore version
+                          </button>
+                        </div>
+
+                        <div className="code-well" style={{ border: 'none', borderRadius: 0, maxHeight: '340px' }}>
+                          <div className="code-gutter tabular">
+                            {Array.from(
+                              { length: Math.max(1, selectedVersion.code.split('\n').length) },
+                              (_, i) => i + 1
+                            ).join('\n')}
+                          </div>
+                          <pre className={`code-body scrollable language-${selectedVersion.language}`}>
+                            {(() => {
+                              const html = highlightCode(selectedVersion.code, selectedVersion.language);
+                              return html ? (
+                                <code
+                                  className={`language-${selectedVersion.language}`}
+                                  dangerouslySetInnerHTML={{ __html: html }}
+                                />
+                              ) : (
+                                <code>{selectedVersion.code}</code>
+                              );
+                            })()}
+                          </pre>
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ padding: '48px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        Select a version on the left to inspect its code
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
-
         </div>
 
-        {/* Fixed Footer */}
-        <div className="modal-footer">
-          <button className="btn btn-secondary" onClick={onClose} disabled={loading}>
-            Cancel
-          </button>
-          {activeTab === 'editor' && (
-            <button
-              type="submit"
-              form="snippet-form"
-              className="btn btn-primary"
-              disabled={loading}
-            >
-              <Save size={16} />
-              {loading ? 'Saving...' : (isEditing ? 'Save Changes' : 'Create Snippet')}
+        <div className="modal-foot">
+          <kbd className="keycap">Esc</kbd>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={loading}>
+              Cancel
             </button>
-          )}
+            {activeTab === 'editor' && (
+              <button
+                type="submit"
+                form="snippet-form"
+                className="btn btn-primary"
+                disabled={loading}
+              >
+                {loading ? 'Saving' : isEditing ? 'Save changes' : 'Create snippet'}
+              </button>
+            )}
+          </div>
         </div>
-
       </div>
     </div>
   );

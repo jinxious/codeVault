@@ -1,84 +1,73 @@
-import React, { useState, useEffect } from 'react';
-import Prism from 'prismjs';
-import 'prismjs/components/prism-python';
-import 'prismjs/components/prism-javascript';
-import 'prismjs/components/prism-typescript';
-import 'prismjs/components/prism-java';
-import 'prismjs/components/prism-c';
-import 'prismjs/components/prism-cpp';
-import 'prismjs/components/prism-sql';
-import 'prismjs/components/prism-bash';
-import 'prismjs/components/prism-css';
-import 'prismjs/components/prism-markup';
-
-// Safe highlight helper — falls back to plain text if language isn't supported
-function highlight(code, language) {
-  try {
-    const grammar = Prism.languages[language] || Prism.languages[language?.toLowerCase()];
-    if (!grammar) return null; // signal: render as plain text
-    return Prism.highlight(code, grammar, language);
-  } catch (_) {
-    return null;
-  }
-}
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  Code2,
   Plus,
   Search,
   Star,
   Trash2,
-  Edit3,
   Copy,
   Check,
-  History,
-  Lightbulb,
-  Wrench,
   Camera,
   LogOut,
   LayoutGrid,
   List,
-  Filter,
-  Tag,
-  Sparkles,
-  AlertCircle
+  Hash,
+  Menu,
+  X,
+  Code2,
+  AlertCircle,
 } from 'lucide-react';
+import { BrandMark } from './BrandMark';
+import { getLanguageDotClass, formatLanguageLabel, highlightCode } from './codeUtils';
 import SnippetModal from './SnippetModal';
 import AiModal from './AiModal';
 
+function formatShortDate(isoDate) {
+  try {
+    return new Date(isoDate).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function getPreviewGutter(code) {
+  const lines = Math.min(5, Math.max(1, (code || '').split('\n').length));
+  return Array.from({ length: lines }, (_, i) => i + 1).join('\n');
+}
+
 export default function Dashboard({ userEmail, onLogout }) {
   const [snippets, setSnippets] = useState([]);
+  const [allSnippetsSnapshot, setAllSnippetsSnapshot] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Search and filter states
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedLanguage, setSelectedLanguage] = useState('');
   const [selectedTag, setSelectedTag] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' or 'list'
+  const [viewMode, setViewMode] = useState('grid');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Snippet Modal state
   const [isSnippetModalOpen, setIsSnippetModalOpen] = useState(false);
   const [editingSnippet, setEditingSnippet] = useState(null);
 
-  // AI Modal state
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [aiInitialTab, setAiInitialTab] = useState('explain');
   const [aiActiveCode, setAiActiveCode] = useState('');
   const [aiActiveLang, setAiActiveLang] = useState('python');
   const [aiApplyCallback, setAiApplyCallback] = useState(null);
 
-  // Quick feedback
   const [copiedId, setCopiedId] = useState(null);
+  const searchInputRef = useRef(null);
 
   const getAuthToken = () => localStorage.getItem('vault_token');
 
-  // Fetch snippets from backend API
   const fetchSnippets = async () => {
     setLoading(true);
     setError('');
     try {
-      // Build query string
       const params = new URLSearchParams();
       if (searchTerm) params.append('search', searchTerm);
       if (selectedLanguage) params.append('language', selectedLanguage);
@@ -86,7 +75,7 @@ export default function Dashboard({ userEmail, onLogout }) {
       if (onlyFavorites) params.append('favorite', 'true');
 
       const res = await fetch(`/api/snippets?${params.toString()}`, {
-        headers: { 'Authorization': `Bearer ${getAuthToken()}` }
+        headers: { Authorization: `Bearer ${getAuthToken()}` },
       });
 
       if (res.status === 401) {
@@ -100,6 +89,9 @@ export default function Dashboard({ userEmail, onLogout }) {
 
       const data = await res.json();
       setSnippets(data);
+      if (!searchTerm && !selectedLanguage && !selectedTag && !onlyFavorites) {
+        setAllSnippetsSnapshot(data);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -111,46 +103,57 @@ export default function Dashboard({ userEmail, onLogout }) {
     fetchSnippets();
   }, [searchTerm, selectedLanguage, selectedTag, onlyFavorites]);
 
-  // Toggle favorite
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   const handleToggleFavorite = async (e, snippetId) => {
     e.stopPropagation();
     try {
       const res = await fetch(`/api/snippets/${snippetId}/favorite`, {
         method: 'PATCH',
-        headers: { 'Authorization': `Bearer ${getAuthToken()}` }
+        headers: { Authorization: `Bearer ${getAuthToken()}` },
       });
       if (res.ok) {
         const data = await res.json();
-        setSnippets(prev =>
-          prev.map(s => s.id === snippetId ? { ...s, is_favorite: data.is_favorite } : s)
-        );
+        const updateItem = (list) =>
+          list.map((s) => (s.id === snippetId ? { ...s, is_favorite: data.is_favorite } : s));
+        setSnippets(updateItem);
+        setAllSnippetsSnapshot(updateItem);
       }
     } catch (err) {
       console.error('Failed to toggle favorite', err);
     }
   };
 
-  // Delete snippet with simple confirmation
   const handleDeleteSnippet = async (e, snippetId, snippetTitle) => {
     e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete "${snippetTitle}"?`)) {
+    if (!window.confirm(`Delete "${snippetTitle}"?`)) {
       return;
     }
 
     try {
       const res = await fetch(`/api/snippets/${snippetId}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${getAuthToken()}` }
+        headers: { Authorization: `Bearer ${getAuthToken()}` },
       });
       if (res.ok) {
-        setSnippets(prev => prev.filter(s => s.id !== snippetId));
+        setSnippets((prev) => prev.filter((s) => s.id !== snippetId));
+        setAllSnippetsSnapshot((prev) => prev.filter((s) => s.id !== snippetId));
       }
     } catch (err) {
-      alert('Failed to delete snippet: ' + err.message);
+      setError(`Failed to delete snippet: ${err.message}`);
     }
   };
 
-  // Copy code to clipboard
   const handleCopyCode = (e, snippetId, code) => {
     e.stopPropagation();
     navigator.clipboard.writeText(code);
@@ -158,7 +161,6 @@ export default function Dashboard({ userEmail, onLogout }) {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Open Snippet Modal
   const handleOpenCreate = () => {
     setEditingSnippet(null);
     setIsSnippetModalOpen(true);
@@ -169,7 +171,6 @@ export default function Dashboard({ userEmail, onLogout }) {
     setIsSnippetModalOpen(true);
   };
 
-  // Open AI Modal
   const handleOpenAi = (tab, code = '', lang = 'python', applyCb = null) => {
     setAiInitialTab(tab);
     setAiActiveCode(code);
@@ -178,467 +179,497 @@ export default function Dashboard({ userEmail, onLogout }) {
     setIsAiModalOpen(true);
   };
 
-  // Get distinct languages and tags for quick filter chips
-  const allLanguages = Array.from(new Set(snippets.map(s => s.language).filter(Boolean)));
-  const allTags = Array.from(
-    new Set(
-      snippets.flatMap(s => (s.tags ? s.tags.split(',').map(t => t.trim()) : []))
-    )
-  ).filter(Boolean);
+  const clearFilters = () => {
+    setSelectedLanguage('');
+    setSelectedTag('');
+    setOnlyFavorites(false);
+    setSearchTerm('');
+  };
+
+  const catalog = allSnippetsSnapshot.length > 0 ? allSnippetsSnapshot : snippets;
+
+  const languageCounts = catalog.reduce((acc, s) => {
+    if (s.language) {
+      const key = s.language.toLowerCase();
+      acc[key] = (acc[key] || 0) + 1;
+    }
+    return acc;
+  }, {});
+
+  const tagCounts = catalog.reduce((acc, s) => {
+    if (s.tags) {
+      s.tags
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .forEach((t) => {
+          acc[t] = (acc[t] || 0) + 1;
+        });
+    }
+    return acc;
+  }, {});
+
+  const starredCount = catalog.filter((s) => s.is_favorite).length;
+  const hasFilters = !!(searchTerm || selectedLanguage || selectedTag || onlyFavorites);
+
+  const sectionHeading = selectedLanguage
+    ? formatLanguageLabel(selectedLanguage)
+    : selectedTag
+      ? `#${selectedTag}`
+      : onlyFavorites
+        ? 'Starred snippets'
+        : 'All snippets';
 
   return (
-    <div className="app-container">
-      
-      {/* NAVBAR */}
-      <header className="navbar">
-        <div className="logo-brand">
-          <div className="logo-icon">
-            <Code2 size={22} />
-          </div>
-          <div>
-            <span>Code Nest</span>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <button
-            className="btn btn-ai"
-            onClick={() => handleOpenAi('photo', '', 'python', (extractedCode, lang) => {
-              setEditingSnippet({ title: 'Extracted Snippet', code: extractedCode, language: lang, tags: 'AI, Photo' });
-              setIsSnippetModalOpen(true);
-            })}
-          >
-            <Camera size={16} /> Photo to Code
-          </button>
-
-          <button className="btn btn-primary" onClick={handleOpenCreate}>
-            <Plus size={18} /> New Snippet
-          </button>
-
-          <div style={{ height: '24px', width: '1px', background: 'var(--border-color)', margin: '0 0.25rem' }}></div>
-
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-            {userEmail}
-          </span>
-
-          <button className="btn btn-icon" title="Logout" onClick={onLogout}>
-            <LogOut size={18} />
-          </button>
-        </div>
-      </header>
-
-      {/* SEARCH AND FILTER TOOLBAR */}
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius)', padding: '1.25rem', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '1rem', alignItems: 'center', marginBottom: '1rem' }}>
-          
-          {/* Search input */}
-          <div style={{ position: 'relative' }}>
-            <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              className="input-field"
-              style={{ paddingLeft: '2.5rem' }}
-              placeholder="Search snippets by title, code, description, or tags..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
+    <div className="app-shell">
+      {/* LEFT RAIL */}
+      <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
+        <div>
+          <div className="brand-row" style={{ justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <BrandMark />
+              <span className="brand-name">Code Nest</span>
+            </div>
+            {mobileMenuOpen && (
+              <button
+                className="icon-btn"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation"
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+            )}
           </div>
 
-          {/* Favorite Toggle Button */}
-          <button
-            className={`btn ${onlyFavorites ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setOnlyFavorites(!onlyFavorites)}
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-          >
-            <Star size={16} fill={onlyFavorites ? '#0D1014' : 'none'} color={onlyFavorites ? '#0D1014' : '#D6A64F'} />
-            Favorites
-          </button>
-
-          {/* View Mode Toggle */}
-          <div style={{ display: 'flex', background: '#10151B', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '2px' }}>
+          <div className="nav-section-label">Library</div>
+          <div className="nav-list">
             <button
-              className="btn-icon"
-              style={{ background: viewMode === 'grid' ? '#1B2129' : 'transparent', color: viewMode === 'grid' ? '#D6A64F' : 'var(--text-muted)' }}
-              onClick={() => setViewMode('grid')}
-              title="Grid / Card View"
+              className={`nav-row ${!onlyFavorites && !selectedLanguage && !selectedTag ? 'active' : ''}`}
+              onClick={() => {
+                setOnlyFavorites(false);
+                setSelectedLanguage('');
+                setSelectedTag('');
+                setMobileMenuOpen(false);
+              }}
             >
-              <LayoutGrid size={18} />
-            </button>
-            <button
-              className="btn-icon"
-              style={{ background: viewMode === 'list' ? '#1B2129' : 'transparent', color: viewMode === 'list' ? '#D6A64F' : 'var(--text-muted)' }}
-              onClick={() => setViewMode('list')}
-              title="List View"
-            >
-              <List size={18} />
-            </button>
-          </div>
-
-        </div>
-
-        {/* Filter Chips: Languages & Tags */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', fontSize: '0.85rem' }}>
-          <span style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-            <Filter size={14} /> Languages:
-          </span>
-          <button
-            className="tag-badge"
-            style={{ cursor: 'pointer', background: selectedLanguage === '' ? '#C99A45' : '#151A20', color: selectedLanguage === '' ? '#0D1014' : 'var(--text-secondary)', borderColor: selectedLanguage === '' ? '#C99A45' : 'var(--border-color)', fontWeight: selectedLanguage === '' ? '600' : '500' }}
-            onClick={() => setSelectedLanguage('')}
-          >
-            All
-          </button>
-          {allLanguages.map((lang) => (
-            <button
-              key={lang}
-              className="tag-badge"
-              style={{ cursor: 'pointer', background: selectedLanguage === lang ? '#C99A45' : '#151A20', color: selectedLanguage === lang ? '#0D1014' : 'var(--text-secondary)', borderColor: selectedLanguage === lang ? '#C99A45' : 'var(--border-color)', fontWeight: selectedLanguage === lang ? '600' : '500' }}
-              onClick={() => setSelectedLanguage(selectedLanguage === lang ? '' : lang)}
-            >
-              {lang.toUpperCase()}
-            </button>
-          ))}
-
-          {allTags.length > 0 && (
-            <>
-              <div style={{ height: '16px', width: '1px', background: 'var(--border-color)', margin: '0 0.5rem' }}></div>
-              <span style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                <Tag size={14} /> Tags:
+              <span className="nav-row-left">
+                <span className="icon-box">
+                  <LayoutGrid size={16} strokeWidth={1.5} />
+                </span>
+                <span className="nav-row-label">All snippets</span>
               </span>
-              {allTags.map((t) => (
-                <button
-                  key={t}
-                  className="tag-badge"
-                  style={{ cursor: 'pointer', background: selectedTag === t ? '#C99A45' : '#171D23', color: selectedTag === t ? '#0D1014' : '#D6A64F', borderColor: selectedTag === t ? '#C99A45' : '#4A3B22', fontWeight: selectedTag === t ? '600' : '500' }}
-                  onClick={() => setSelectedTag(selectedTag === t ? '' : t)}
-                >
-                  #{t}
-                </button>
-              ))}
+              <span className="nav-count tabular">{catalog.length}</span>
+            </button>
+
+            <button
+              className={`nav-row ${onlyFavorites ? 'active' : ''}`}
+              onClick={() => {
+                setOnlyFavorites(true);
+                setSelectedLanguage('');
+                setSelectedTag('');
+                setMobileMenuOpen(false);
+              }}
+            >
+              <span className="nav-row-left">
+                <span className="icon-box">
+                  <Star size={16} strokeWidth={1.5} />
+                </span>
+                <span className="nav-row-label">Starred</span>
+              </span>
+              <span className="nav-count tabular">{starredCount}</span>
+            </button>
+          </div>
+
+          {Object.keys(languageCounts).length > 0 && (
+            <>
+              <div className="nav-section-label">Languages</div>
+              <div className="nav-list">
+                {Object.entries(languageCounts).map(([lang, count]) => (
+                  <button
+                    key={lang}
+                    className={`nav-row ${selectedLanguage === lang ? 'active' : ''}`}
+                    onClick={() => {
+                      setSelectedLanguage(selectedLanguage === lang ? '' : lang);
+                      setSelectedTag('');
+                      setOnlyFavorites(false);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <span className="nav-row-left">
+                      <span className="icon-box">
+                        <span className={`lang-dot ${getLanguageDotClass(lang)}`} />
+                      </span>
+                      <span className="nav-row-label">{formatLanguageLabel(lang)}</span>
+                    </span>
+                    <span className="nav-count tabular">{count}</span>
+                  </button>
+                ))}
+              </div>
             </>
           )}
 
-          {(selectedLanguage || selectedTag || onlyFavorites || searchTerm) && (
-            <button
-              className="btn btn-sm btn-outline"
-              style={{ marginLeft: 'auto' }}
-              onClick={() => {
-                setSelectedLanguage('');
-                setSelectedTag('');
-                setOnlyFavorites(false);
-                setSearchTerm('');
-              }}
-            >
-              Clear Filters
-            </button>
+          {Object.keys(tagCounts).length > 0 && (
+            <>
+              <div className="nav-section-label">Tags</div>
+              <div className="nav-list">
+                {Object.entries(tagCounts).map(([tag, count]) => (
+                  <button
+                    key={tag}
+                    className={`nav-row ${selectedTag === tag ? 'active' : ''}`}
+                    onClick={() => {
+                      setSelectedTag(selectedTag === tag ? '' : tag);
+                      setSelectedLanguage('');
+                      setOnlyFavorites(false);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <span className="nav-row-left">
+                      <span className="icon-box">
+                        <Hash size={16} strokeWidth={1.5} />
+                      </span>
+                      <span className="nav-row-label">{tag}</span>
+                    </span>
+                    <span className="nav-count tabular">{count}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </div>
-      </div>
 
-      {/* ERROR MESSAGE */}
-      {error && (
-        <div style={{ background: 'var(--danger-light)', border: '1px solid rgba(214, 107, 107, 0.3)', color: '#D66B6B', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <AlertCircle size={18} />
-          {error}
+        <div className="sidebar-footer">
+          <div className="user-meta">
+            <span className="user-email">{userEmail}</span>
+            <span className="user-plan tabular">
+              {catalog.length} {catalog.length === 1 ? 'snippet' : 'snippets'} saved
+            </span>
+          </div>
+          <button className="icon-btn" title="Sign out" onClick={onLogout} aria-label="Sign out">
+            <LogOut size={16} strokeWidth={1.5} />
+          </button>
         </div>
-      )}
+      </aside>
 
-      {/* SNIPPETS LISTING */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '4rem 1rem', color: 'var(--text-secondary)' }}>
-          Loading your snippet vault...
-        </div>
-      ) : snippets.length === 0 ? (
-        (() => {
-          const hasFilters = !!(searchTerm || selectedLanguage || selectedTag || onlyFavorites);
-          return (
-            <div style={{
-              textAlign: 'center',
-              padding: '3rem 2rem',
-              background: 'var(--bg-card)',
-              border: '1px solid #29313B',
-              borderRadius: 'var(--radius)',
-            }}>
-              <div style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '10px',
-                background: '#1B2129',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#D6A64F',
-                marginBottom: '1rem',
-              }}>
-                <Code2 size={22} />
+      {/* MAIN CONTENT */}
+      <div className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              className="icon-btn mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation"
+            >
+              <Menu size={16} strokeWidth={1.5} />
+            </button>
+
+            <div className="search-wrap">
+              <span className="search-icon">
+                <Search size={16} strokeWidth={1.5} />
+              </span>
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="search-input"
+                placeholder="Search snippets"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+              <kbd className="keycap search-keycap">/</kbd>
+            </div>
+          </div>
+
+          <div className="topbar-actions">
+            <button
+              className="btn btn-secondary"
+              onClick={() =>
+                handleOpenAi('photo', '', 'python', (extractedCode, lang) => {
+                  setEditingSnippet({
+                    title: 'Extracted snippet',
+                    code: extractedCode,
+                    language: lang,
+                    tags: 'Photo',
+                  });
+                  setIsSnippetModalOpen(true);
+                })
+              }
+            >
+              <Camera size={16} strokeWidth={1.5} />
+              Photo to code
+            </button>
+
+            <button className="btn btn-primary" onClick={handleOpenCreate}>
+              <Plus size={16} strokeWidth={1.5} />
+              New snippet
+            </button>
+          </div>
+        </header>
+
+        <main className="workspace">
+          <div className="page-header">
+            <div>
+              <h1 className="page-title">{sectionHeading}</h1>
+              <p className="page-subtitle">
+                Personal code repository with version snapshots and Hinglish study notes
+              </p>
+            </div>
+
+            <div className="header-controls">
+              {hasFilters && (
+                <button className="btn btn-sm btn-ghost" onClick={clearFilters}>
+                  Reset filters
+                </button>
+              )}
+
+              <div className="view-switcher">
+                <button
+                  className={`view-btn ${viewMode === 'grid' ? 'active' : ''}`}
+                  onClick={() => setViewMode('grid')}
+                  title="Grid view"
+                >
+                  <LayoutGrid size={14} strokeWidth={1.5} />
+                  Grid
+                </button>
+                <button
+                  className={`view-btn ${viewMode === 'list' ? 'active' : ''}`}
+                  onClick={() => setViewMode('list')}
+                  title="List view"
+                >
+                  <List size={14} strokeWidth={1.5} />
+                  List
+                </button>
               </div>
-              <h3 style={{
-                fontSize: '1.05rem',
-                fontWeight: '700',
-                color: '#E7E5DF',
-                marginBottom: '0.4rem',
-              }}>
+            </div>
+          </div>
+
+          {error && (
+            <div className="error-banner">
+              <AlertCircle size={16} strokeWidth={1.5} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {loading ? (
+            <div className="empty-panel">
+              <p className="empty-copy">Loading Code Nest</p>
+            </div>
+          ) : snippets.length === 0 ? (
+            <div className="empty-panel">
+              <div className="empty-icon-box">
+                <Code2 size={18} strokeWidth={1.5} />
+              </div>
+              <h3 className="empty-title">
                 {hasFilters ? 'No matching snippets' : 'No snippets yet'}
               </h3>
-              <p style={{
-                color: '#929AA5',
-                maxWidth: '340px',
-                margin: '0 auto 1.5rem auto',
-                fontSize: '0.875rem',
-                lineHeight: '1.5',
-              }}>
+              <p className="empty-copy">
                 {hasFilters
-                  ? 'Try changing your search or filters.'
-                  : 'Create your first snippet or extract code from a photo.'}
+                  ? 'Try adjusting your search query or active filters'
+                  : 'Create your first snippet or extract code from a photo'}
               </p>
               {hasFilters ? (
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setSelectedLanguage('');
-                    setSelectedTag('');
-                    setOnlyFavorites(false);
-                    setSearchTerm('');
-                  }}
-                >
-                  Clear Filters
+                <button className="btn btn-secondary" onClick={clearFilters}>
+                  Clear filters
                 </button>
               ) : (
-                <button
-                  className="btn btn-primary"
-                  style={{ background: '#D6A64F', color: '#0D1014' }}
-                  onClick={handleOpenCreate}
-                >
-                  <Plus size={16} /> Create New Snippet
+                <button className="btn btn-primary" onClick={handleOpenCreate}>
+                  <Plus size={16} strokeWidth={1.5} />
+                  New snippet
                 </button>
               )}
             </div>
-          );
-        })()
-      ) : viewMode === 'grid' ? (
-        /* GRID / CARD VIEW */
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: '1.25rem' }}>
-          {snippets.map((snip) => (
-            <div
-              key={snip.id}
-              onClick={() => handleOpenEdit(snip)}
-              style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius)',
-                padding: '1.25rem',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                transition: 'transform 0.15s, border-color 0.15s, box-shadow 0.15s'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = '#D6A64F';
-                e.currentTarget.style.boxShadow = '0 8px 24px rgba(0,0,0,0.4)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'var(--border-color)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
-            >
-              {/* Card Top */}
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span className="lang-badge">{snip.language}</span>
-                    <span className="version-badge">
-                      <History size={11} /> v{snip.version_count}
-                    </span>
-                  </div>
+          ) : viewMode === 'grid' ? (
+            <div className="snippet-grid">
+              {snippets.map((snip) => {
+                const html = highlightCode(snip.code, snip.language);
+                const tags = snip.tags
+                  ? snip.tags.split(',').map((t) => t.trim()).filter(Boolean)
+                  : [];
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                    <button
-                      className="btn-icon"
-                      title={snip.is_favorite ? 'Remove Favorite' : 'Mark Favorite'}
-                      onClick={(e) => handleToggleFavorite(e, snip.id)}
-                    >
-                      <Star
-                        size={18}
-                        fill={snip.is_favorite ? '#D6A64F' : 'none'}
-                        color={snip.is_favorite ? '#D6A64F' : 'var(--text-muted)'}
-                      />
-                    </button>
-                    <button
-                      className="btn-icon"
-                      title="Copy Code"
-                      onClick={(e) => handleCopyCode(e, snip.id, snip.code)}
-                    >
-                      {copiedId === snip.id ? <Check size={16} color="#5FB286" /> : <Copy size={16} />}
-                    </button>
-                    <button
-                      className="btn-icon"
-                      title="Delete Snippet"
-                      style={{ color: '#D66B6B' }}
-                      onClick={(e) => handleDeleteSnippet(e, snip.id, snip.title)}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </div>
+                return (
+                  <article
+                    key={snip.id}
+                    className="snippet-card"
+                    onClick={() => handleOpenEdit(snip)}
+                  >
+                    <div className="card-top">
+                      <div className="card-meta-left">
+                        <span className="lang-pill">
+                          <span className={`lang-dot ${getLanguageDotClass(snip.language)}`} />
+                          {formatLanguageLabel(snip.language)}
+                        </span>
+                        <span className="meta-sep">·</span>
+                        <span className="version-tag tabular">v{snip.version_count}</span>
+                        <span className="meta-sep">·</span>
+                        <span className="tabular" style={{ color: 'var(--text-muted)' }}>
+                          {formatShortDate(snip.updated_at)}
+                        </span>
+                      </div>
 
-                <h4 style={{ fontSize: '1.05rem', fontWeight: '600', marginBottom: '0.3rem', color: 'var(--text-primary)' }}>
-                  {snip.title}
-                </h4>
+                      <div className="card-actions-top" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          className={`icon-btn ${snip.is_favorite ? 'starred' : ''}`}
+                          title={snip.is_favorite ? 'Remove star' : 'Star snippet'}
+                          onClick={(e) => handleToggleFavorite(e, snip.id)}
+                        >
+                          <Star
+                            size={16}
+                            strokeWidth={1.5}
+                            fill={snip.is_favorite ? 'currentColor' : 'none'}
+                          />
+                        </button>
+                        <button
+                          className="icon-btn"
+                          title="Copy code"
+                          onClick={(e) => handleCopyCode(e, snip.id, snip.code)}
+                        >
+                          {copiedId === snip.id ? (
+                            <Check size={16} strokeWidth={1.5} color="var(--positive)" />
+                          ) : (
+                            <Copy size={16} strokeWidth={1.5} />
+                          )}
+                        </button>
+                        <button
+                          className="icon-btn danger"
+                          title="Delete snippet"
+                          onClick={(e) => handleDeleteSnippet(e, snip.id, snip.title)}
+                        >
+                          <Trash2 size={16} strokeWidth={1.5} />
+                        </button>
+                      </div>
+                    </div>
 
-                {snip.description && (
-                  <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', marginBottom: '0.75rem', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                    {snip.description}
-                  </p>
-                )}
+                    <div>
+                      <h2 className="card-title">{snip.title}</h2>
+                      {snip.description && <p className="card-desc">{snip.description}</p>}
+                    </div>
 
-                {/* Code snippet preview */}
-                <pre className={`code-preview language-${snip.language}`} style={{ maxHeight: '140px', marginBottom: '0.75rem', overflow: 'hidden' }}>
-                  {(() => {
-                    const html = highlight(snip.code, snip.language);
-                    return html
-                      ? <code className={`language-${snip.language}`} dangerouslySetInnerHTML={{ __html: html }} />
-                      : <code>{snip.code}</code>;
-                  })()}
-                </pre>
+                    <div className="code-well">
+                      <div className="code-gutter">{getPreviewGutter(snip.code)}</div>
+                      <pre className={`code-body language-${snip.language}`}>
+                        {html ? (
+                          <code
+                            className={`language-${snip.language}`}
+                            dangerouslySetInnerHTML={{ __html: html }}
+                          />
+                        ) : (
+                          <code>{snip.code}</code>
+                        )}
+                      </pre>
+                    </div>
+
+                    <div className="card-footer">
+                      {tags.length > 0 && (
+                        <div className="tag-row">
+                          {tags.map((t, idx) => (
+                            <span key={idx} className="tag-chip">
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="card-ai-btns" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => handleOpenAi('explain', snip.code, snip.language)}
+                        >
+                          Explain
+                        </button>
+                        <button
+                          className="btn btn-sm btn-secondary"
+                          onClick={() => handleOpenAi('fix', snip.code, snip.language)}
+                        >
+                          Fix
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="snippet-table">
+              <div className="table-header">
+                <span />
+                <span>Title</span>
+                <span>Language</span>
+                <span className="col-hide-sm">Version</span>
+                <span className="col-hide-sm">Updated</span>
+                <span style={{ textAlign: 'right' }}>Actions</span>
               </div>
 
-              {/* Card Footer: Tags & AI quick actions */}
-              <div>
-                {snip.tags && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.75rem' }}>
-                    {snip.tags.split(',').map((t, idx) => (
-                      <span key={idx} className="tag-badge">#{t.trim()}</span>
-                    ))}
-                  </div>
-                )}
+              {snippets.map((snip) => (
+                <div
+                  key={snip.id}
+                  className="table-row"
+                  onClick={() => handleOpenEdit(snip)}
+                >
+                  <button
+                    className={`icon-btn ${snip.is_favorite ? 'starred' : ''}`}
+                    onClick={(e) => handleToggleFavorite(e, snip.id)}
+                    title={snip.is_favorite ? 'Remove star' : 'Star snippet'}
+                  >
+                    <Star
+                      size={16}
+                      strokeWidth={1.5}
+                      fill={snip.is_favorite ? 'currentColor' : 'none'}
+                    />
+                  </button>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {new Date(snip.updated_at).toLocaleDateString()}
+                  <span className="row-title">{snip.title}</span>
+
+                  <span className="lang-pill">
+                    <span className={`lang-dot ${getLanguageDotClass(snip.language)}`} />
+                    {formatLanguageLabel(snip.language)}
                   </span>
 
-                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <span className="version-tag tabular col-hide-sm">v{snip.version_count}</span>
+
+                  <span className="row-date tabular col-hide-sm">
+                    {formatShortDate(snip.updated_at)}
+                  </span>
+
+                  <div
+                    style={{ display: 'flex', justifyContent: 'flex-end', gap: '4px' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button
-                      className="btn btn-sm btn-secondary"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenAi('explain', snip.code, snip.language);
-                      }}
-                      title="Explain in Hinglish"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => handleOpenAi('explain', snip.code, snip.language)}
                     >
-                      <Lightbulb size={13} /> Explain
+                      Explain
                     </button>
                     <button
                       className="btn btn-sm btn-secondary"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenAi('fix', snip.code, snip.language);
-                      }}
-                      title="Smart Fix"
+                      onClick={() => handleOpenAi('fix', snip.code, snip.language)}
                     >
-                      <Wrench size={13} /> Fix
+                      Fix
+                    </button>
+                    <button
+                      className="icon-btn"
+                      onClick={(e) => handleCopyCode(e, snip.id, snip.code)}
+                      title="Copy code"
+                    >
+                      {copiedId === snip.id ? (
+                        <Check size={16} strokeWidth={1.5} color="var(--positive)" />
+                      ) : (
+                        <Copy size={16} strokeWidth={1.5} />
+                      )}
+                    </button>
+                    <button
+                      className="icon-btn danger"
+                      onClick={(e) => handleDeleteSnippet(e, snip.id, snip.title)}
+                      title="Delete snippet"
+                    >
+                      <Trash2 size={16} strokeWidth={1.5} />
                     </button>
                   </div>
                 </div>
-              </div>
-
+              ))}
             </div>
-          ))}
-        </div>
-      ) : (
-        /* LIST VIEW */
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
-          {snippets.map((snip, index) => (
-            <div
-              key={snip.id}
-              onClick={() => handleOpenEdit(snip)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '1rem 1.25rem',
-                borderBottom: index < snippets.length - 1 ? '1px solid var(--border-color)' : 'none',
-                cursor: 'pointer',
-                transition: 'background 0.15s'
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-card-hover)'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: 1, minWidth: 0, marginRight: '1rem' }}>
-                <button
-                  className="btn-icon"
-                  onClick={(e) => handleToggleFavorite(e, snip.id)}
-                  title="Favorite"
-                >
-                  <Star
-                    size={18}
-                    fill={snip.is_favorite ? '#D6A64F' : 'none'}
-                    color={snip.is_favorite ? '#D6A64F' : 'var(--text-muted)'}
-                  />
-                </button>
+          )}
+        </main>
+      </div>
 
-                <span className="lang-badge" style={{ minWidth: '70px', textAlign: 'center' }}>
-                  {snip.language}
-                </span>
-
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: '600', fontSize: '0.95rem', color: 'var(--text-primary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                    {snip.title}
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                    <span>v{snip.version_count}</span>
-                    <span>•</span>
-                    <span>{new Date(snip.updated_at).toLocaleDateString()}</span>
-                    {snip.tags && (
-                      <>
-                        <span>•</span>
-                        <span>{snip.tags}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <button
-                  className="btn btn-sm btn-secondary"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleOpenAi('explain', snip.code, snip.language);
-                  }}
-                >
-                  <Lightbulb size={13} /> Explain
-                </button>
-                <button
-                  className="btn btn-sm btn-secondary"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleOpenAi('fix', snip.code, snip.language);
-                  }}
-                >
-                  <Wrench size={13} /> Fix
-                </button>
-                <button
-                  className="btn-icon"
-                  onClick={(e) => handleCopyCode(e, snip.id, snip.code)}
-                >
-                  {copiedId === snip.id ? <Check size={16} color="#5FB286" /> : <Copy size={16} />}
-                </button>
-                <button
-                  className="btn-icon"
-                  style={{ color: '#D66B6B' }}
-                  onClick={(e) => handleDeleteSnippet(e, snip.id, snip.title)}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* SNIPPET MODAL (CREATE / EDIT / VIEW / ROLLBACK) */}
       <SnippetModal
         isOpen={isSnippetModalOpen}
         onClose={() => setIsSnippetModalOpen(false)}
@@ -647,7 +678,6 @@ export default function Dashboard({ userEmail, onLogout }) {
         onOpenAi={handleOpenAi}
       />
 
-      {/* AI ASSISTANT MODAL (PHOTO-TO-CODE / SMART FIX / HINGLISH EXPLAIN) */}
       <AiModal
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
@@ -656,7 +686,6 @@ export default function Dashboard({ userEmail, onLogout }) {
         activeSnippetLanguage={aiActiveLang}
         onApplyCode={aiApplyCallback}
       />
-
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Code2, Lock, Mail, ArrowRight, Sparkles } from 'lucide-react';
+import { Lock, Mail } from 'lucide-react';
+import { BrandMark } from './BrandMark';
 
 export default function Login({ onLoginSuccess, onSwitchToRegister }) {
   const [email, setEmail] = useState('');
@@ -10,9 +11,9 @@ export default function Login({ onLoginSuccess, onSwitchToRegister }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    
+
     if (!email || !password) {
-      setError('Please fill in both email and password.');
+      setError('Enter both email and password');
       return;
     }
 
@@ -21,16 +22,15 @@ export default function Login({ onLoginSuccess, onSwitchToRegister }) {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email, password }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || 'Login failed. Please check your credentials.');
+        throw new Error(data.detail || 'Sign in failed');
       }
 
-      // Store auth token in browser storage
       localStorage.setItem('vault_token', data.token);
       localStorage.setItem('vault_user_email', data.email);
       onLoginSuccess(data);
@@ -42,77 +42,104 @@ export default function Login({ onLoginSuccess, onSwitchToRegister }) {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-      <div style={{ width: '100%', maxWidth: '420px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius)', padding: '2.5rem', boxShadow: 'var(--shadow)' }} className="fade-in">
-        
-        {/* Logo and title */}
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <div style={{ width: '54px', height: '54px', borderRadius: '10px', background: '#D6A64F', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#0D1014', marginBottom: '1rem' }}>
-            <Code2 size={30} />
-          </div>
-          <h1 style={{ fontSize: '1.6rem', fontWeight: '700', letterSpacing: '-0.02em', marginBottom: '0.4rem' }}>Code Nest</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Welcome back! Log in to access your snippets.</p>
+    <div className="auth-screen">
+      <div className="auth-left">
+        <div className="brand-row" style={{ padding: 0 }}>
+          <BrandMark />
+          <span className="brand-name">Code Nest</span>
         </div>
 
-        {error && (
-          <div style={{ background: 'var(--danger-light)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', fontSize: '0.875rem', marginBottom: '1.25rem' }}>
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit}>
-          <div className="input-group">
-            <label className="input-label">Email Address</label>
-            <div style={{ position: 'relative' }}>
-              <Mail size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              <input
-                type="email"
-                className="input-field"
-                style={{ paddingLeft: '2.5rem' }}
-                placeholder="student@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoFocus
-              />
-            </div>
-          </div>
-
-          <div className="input-group">
-            <label className="input-label">Password</label>
-            <div style={{ position: 'relative' }}>
-              <Lock size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              <input
-                type="password"
-                className="input-field"
-                style={{ paddingLeft: '2.5rem' }}
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ width: '100%', marginTop: '1rem', padding: '0.75rem' }}
-            disabled={loading}
-          >
-            {loading ? 'Logging in...' : 'Sign In'}
-            <ArrowRight size={18} />
-          </button>
-        </form>
-
-        <div style={{ marginTop: '1.75rem', textAlign: 'center', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-          Don't have an account?{' '}
-          <button
-            onClick={onSwitchToRegister}
-            style={{ background: 'none', border: 'none', color: 'var(--primary)', fontWeight: '600', cursor: 'pointer', padding: 0 }}
-          >
-            Create one here
-          </button>
+        <div className="auth-hero-copy">
+          <h1>Your code snippets, versioned and explained in plain Hinglish</h1>
+          <p>
+            Keep algorithms, backend utilities, and textbook photos in one quiet workspace with automatic revision snapshots.
+          </p>
         </div>
 
+        <div className="code-well" style={{ maxHeight: 'none' }}>
+          <div className="code-gutter">{'1\n2\n3\n4\n5'}</div>
+          <pre className="code-body">
+            <code>
+              <span className="token keyword">def</span>{' '}
+              <span className="token function">binary_search</span>(nums, target):{'\n'}
+              {'    '}lo, hi = <span className="token number">0</span>,{' '}
+              <span className="token function">len</span>(nums) -{' '}
+              <span className="token number">1</span>{'\n'}
+              {'    '}
+              <span className="token keyword">while</span> lo &lt;= hi:{'\n'}
+              {'        '}mid = lo + (hi - lo) // <span className="token number">2</span>{'\n'}
+              {'        '}
+              <span className="token keyword">if</span> nums[mid] == target:{' '}
+              <span className="token keyword">return</span> mid
+            </code>
+          </pre>
+        </div>
+      </div>
+
+      <div className="auth-right">
+        <div className="auth-box">
+          <div>
+            <h2 style={{ fontSize: '20px', fontWeight: 500, marginBottom: '4px' }}>
+              Sign in to Code Nest
+            </h2>
+            <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+              Enter your email and password to open your library
+            </p>
+          </div>
+
+          {error && <div className="error-banner" style={{ marginBottom: 0 }}>{error}</div>}
+
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="field">
+              <label className="field-label">Email</label>
+              <div className="field-input-icon-wrap">
+                <span className="field-input-icon">
+                  <Mail size={16} strokeWidth={1.5} />
+                </span>
+                <input
+                  type="email"
+                  className="field-input has-icon"
+                  placeholder="student@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label className="field-label">Password</label>
+              <div className="field-input-icon-wrap">
+                <span className="field-input-icon">
+                  <Lock size={16} strokeWidth={1.5} />
+                </span>
+                <input
+                  type="password"
+                  className="field-input has-icon"
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: '100%', height: '40px', marginTop: '4px' }}
+              disabled={loading}
+            >
+              {loading ? 'Signing in' : 'Sign in'}
+            </button>
+          </form>
+
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
+            No account yet?{' '}
+            <button type="button" onClick={onSwitchToRegister} className="auth-switch-link">
+              Create an account
+            </button>
+          </p>
+        </div>
       </div>
     </div>
   );
