@@ -65,7 +65,42 @@ def _parse_json_response(text: str) -> dict:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         cleaned = "\n".join(lines).strip()
-    return json.loads(cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            return json.loads(cleaned[start:end + 1])
+        raise
+
+
+def _call_json_chat(client, model: str, messages: list, max_tokens: int = 2000) -> dict:
+    """Call chat completions expecting JSON, retrying without strict json_object mode if a provider rejects it."""
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            response_format={"type": "json_object"},
+            max_tokens=max_tokens
+        )
+        return _parse_json_response(response.choices[0].message.content)
+    except Exception as e:
+        err_str = str(e).lower()
+        if "json" in err_str or "400" in err_str:
+            response = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "Respond with ONLY a single valid JSON object. Escape newlines inside strings properly. No markdown fences."
+                    },
+                    *messages
+                ],
+                max_tokens=max_tokens
+            )
+            return _parse_json_response(response.choices[0].message.content)
+        raise
 
 
 # 1. PHOTO TO CODE
@@ -206,21 +241,12 @@ def smart_fix_code(code: str, language: str) -> dict:
     """
 
     try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ],
-            response_format={"type": "json_object"},
-            max_tokens=1200
+        return _call_json_chat(
+            client,
+            model,
+            [{"role": "user", "content": prompt}],
+            max_tokens=2000
         )
-
-        text = response.choices[0].message.content.strip()
-
-        return _parse_json_response(text)
 
     except Exception as e:
         return {
@@ -288,21 +314,12 @@ def explain_code_hinglish(code: str, language: str) -> dict:
     """
 
     try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ],
-            response_format={"type": "json_object"},
-            max_tokens=1200
+        return _call_json_chat(
+            client,
+            model,
+            [{"role": "user", "content": prompt}],
+            max_tokens=2000
         )
-
-        text = response.choices[0].message.content.strip()
-
-        return _parse_json_response(text)
 
     except Exception as e:
         return {
